@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.1.0]
+
+- 初始版本：`deveco` 供应商（华为 DevEco Code / CodeGenie）
+- 三种登录方式（浏览器 OAuth / JWT 导入 / 读取本机登录态）与自动续期
+- 动态模型目录（`/codeGenie/modelConfig`）与内置兜底模型
+- DevEco 网关请求归一、视觉路由、队列/限流处理、上下文溢出归一
+- 复用 pi-ai `openai-completions` 流式实现

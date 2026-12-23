@@ -1,0 +1,52 @@
+{
+  "name": "pi-provider-deveco",
+  "version": "0.1.0",
+  "description": "华为 DevEco Code (CodeGenie) provider for pi: OAuth / JWT / local sign-in, dynamic model catalog, and DevEco gateway compatibility.",
+  "type": "module",
+  "license": "MIT",
+  "author": "lorlike",
+  "homepage": "https://github.com/lorlike/pi-provider-deveco#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lorlike/pi-provider-deveco.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lorlike/pi-provider-deveco/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "deveco",
+    "huawei",
+    "codegenie",
+    "provider",
+    "ai"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/deveco.ts"
+    ]
+  },
+  "files": [
+    "extensions",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}
