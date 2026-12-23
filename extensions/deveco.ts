@@ -26,6 +26,7 @@ import {
 	CLIENT_VERSION,
 	FALLBACK_MODELS,
 	catalogToConfigs,
+	mergeCatalogs,
 	parseModelConfig,
 	type ModelCatalog,
 } from "../src/models.ts";
@@ -63,6 +64,49 @@ async function forceRefresh(): Promise<string> {
 }
 
 const improvementEnabled = (): boolean => process.env.PI_DEVECO_TOOL_IMPROVEMENT === "1";
+
+/**
+ * Which product catalog to ask for. DevEco Code (CLI) exposes the `mep` pool
+ * (DeepSeek Flash, plus a hidden VL helper); DevEco Studio (IDE) additionally
+ * exposes `glm-5.2`. "both" merges them, preferring the CLI entries' metadata.
+ */
+type CatalogSource = "cli" | "ide" | "both";
+const catalogSource = (): CatalogSource => {
+	const value = (process.env.PI_DEVECO_CATALOG ?? "both").trim().toLowerCase();
+	return value === "cli" || value === "ide" ? value : "both";
+};
+
+/** Fetch and parse one product catalog; undefined when unavailable. */
+async function loadCatalog(
+	access: string,
+	product: "CLI" | "IDE",
+	signal: AbortSignal | undefined,
+): Promise<ModelCatalog | undefined> {
+	const ide = product === "IDE";
+	let res: Response;
+	try {
+		res = await fetch(
+			`${STUDIO}/codeGenie/modelConfig?localVersion=0&pluginVersion=${product}.${CLIENT_VERSION}`,
+			{
+				headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+				signal: signal ?? AbortSignal.timeout(15_000),
+			},
+		);
+	} catch {
+		return undefined;
+	}
+	if (res.status === 401) throw expiredError(`华为账号登录已失效（HTTP ${res.status}），请重新登录`);
+	if (!res.ok) return undefined;
+	try {
+		return parseModelConfig((await res.json()) as unknown, {
+			// The IDE catalog reports context windows in thousands of tokens.
+			contextUnit: ide ? "k" : "tokens",
+			defaultOutput: ide ? 32_768 : undefined,
+		});
+	} catch {
+		return undefined;
+	}
+}
 
 function streamDeveco(
 	model: Model<Api>,
@@ -131,26 +175,16 @@ function createConfig(): ProviderConfig {
 			const access = String(credential.access ?? "");
 			remember(credential);
 
-			let res: Response;
-			try {
-				res = await fetch(`${STUDIO}/codeGenie/modelConfig?localVersion=0&pluginVersion=CLI.${CLIENT_VERSION}`, {
-					headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
-					signal: context.signal ?? AbortSignal.timeout(15_000),
-				});
-			} catch {
-				// Offline or transient failure: keep the last good catalog.
-				return catalog ? catalogToConfigs(catalog) : FALLBACK_MODELS.map((m) => m.config);
-			}
-			if (res.status === 401) throw expiredError(`华为账号登录已失效（HTTP ${res.status}），请重新登录`);
-			if (!res.ok) return catalog ? catalogToConfigs(catalog) : FALLBACK_MODELS.map((m) => m.config);
-			let parsed;
-			try {
-				parsed = parseModelConfig((await res.json()) as unknown);
-			} catch {
-				return catalog ? catalogToConfigs(catalog) : FALLBACK_MODELS.map((m) => m.config);
-			}
-			catalog = parsed;
-			const configs = catalogToConfigs(parsed);
+			const source = catalogSource();
+			const [cli, ide] = await Promise.all([
+				source === "ide" ? Promise.resolve(undefined) : loadCatalog(access, "CLI", context.signal),
+				source === "cli" ? Promise.resolve(undefined) : loadCatalog(access, "IDE", context.signal),
+			]);
+			const primary = cli ?? ide;
+			if (primary) catalog = mergeCatalogs(primary, cli ? ide : undefined);
+
+			// Offline or unavailable: keep the last good catalog, else the fallback.
+			const configs = catalog ? catalogToConfigs(catalog) : [];
 			return configs.length ? configs : FALLBACK_MODELS.map((m) => m.config);
 		},
 

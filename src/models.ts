@@ -54,12 +54,12 @@ export interface ModelCatalog {
 
 const FALLBACK_RAW = [
 	{
-		id: "GLM-5.3",
-		context: 170_000,
-		output: 32_000,
+		id: "glm-5.2",
+		context: 198 * 1024,
+		output: 32_768,
 		input: ["text"] as ("text" | "image")[],
-		levels: ["low", "high", "max"],
-		defaultEffort: "high",
+		levels: [] as string[],
+		defaultEffort: undefined,
 	},
 	{
 		id: "DeepSeek-V4.1-Flash-1017",
@@ -229,14 +229,28 @@ interface RawModelConfig {
 	reasoning_effort?: unknown;
 }
 
+export interface ParseCatalogOptions {
+	/**
+	 * Token unit of `context_window`. The DevEco Code (CLI) catalog reports
+	 * tokens; the DevEco Studio (IDE) catalog reports thousands of tokens.
+	 */
+	contextUnit?: "tokens" | "k";
+	/** Output limit when the catalog omits it (the IDE catalog does). */
+	defaultOutput?: number;
+}
+
 /**
  * Parse `/codeGenie/modelConfig` into a catalog.
  *
  * Response shape (via the native client):
  * `{ code: 200, body: { inner_models: [{ group_name_cn, model_configs: [...] }] } }`
- * with one group also carrying `task_default_model_map`.
+ * with one group also carrying `task_default_model_map`. The IDE catalog also
+ * carries `outer_models` (third-party vendors), which this gateway does not
+ * serve, so they are ignored.
  */
-export function parseModelConfig(body: unknown): ModelCatalog {
+export function parseModelConfig(body: unknown, options: ParseCatalogOptions = {}): ModelCatalog {
+	const contextScale = options.contextUnit === "k" ? 1024 : 1;
+	const defaultOutput = options.defaultOutput ?? 8_192;
 	const root = body as {
 		code?: number;
 		body?: { inner_models?: unknown };
@@ -274,7 +288,9 @@ export function parseModelConfig(body: unknown): ModelCatalog {
 			const id = typeof cfg?.model_id === "string" ? cfg.model_id.trim() : "";
 			if (!id || allModels[id]) continue;
 
-			const reasoning = cfg.thinking_mode === "on";
+			const thinkingMode = String(cfg.thinking_mode ?? "");
+			// "configurable" models accept a boolean thinking switch (no effort levels).
+			const reasoning = thinkingMode === "on" || thinkingMode === "configurable";
 			const tools = cfg.tool_call_mode === "tool_calls";
 			const rawInput = Array.isArray(cfg.input_modalities) ? cfg.input_modalities : [];
 			const input = rawInput.filter((m): m is "text" | "image" => m === "text" || m === "image");
@@ -293,8 +309,9 @@ export function parseModelConfig(body: unknown): ModelCatalog {
 				defaultEffort: efforts.default,
 				input: filtered.length ? (filtered as ("text" | "image")[]) : ["text"],
 				tools,
-				contextWindow: Number(cfg.context_window) > 0 ? Number(cfg.context_window) : 32_768,
-				maxTokens: Number.isFinite(output) && output > 0 ? output : 8_192,
+				contextWindow:
+					Number(cfg.context_window) > 0 ? Number(cfg.context_window) * contextScale : 32_768,
+				maxTokens: Number.isFinite(output) && output > 0 ? output : defaultOutput,
 			});
 
 			allModels[id] = model;
@@ -325,6 +342,36 @@ export function catalogToConfigs(catalog: ModelCatalog): ProviderModelConfig[] {
 export function findModel(catalog: ModelCatalog | undefined, id: string): DevecoModel | undefined {
 	if (!catalog) return undefined;
 	return catalog.allModels[id] ?? catalog.models[id];
+}
+
+/**
+ * Union two catalogs, keeping the first one's metadata for the same model id
+ * (case-insensitive). DevEco Code and DevEco Studio expose overlapping ids with
+ * different case and different detail, so the richer (first) entry wins.
+ */
+export function mergeCatalogs(primary: ModelCatalog, extra: ModelCatalog | undefined): ModelCatalog {
+	if (!extra) return primary;
+	const merge = (
+		first: Record<string, DevecoModel>,
+		second: Record<string, DevecoModel>,
+	): Record<string, DevecoModel> => {
+		const merged: Record<string, DevecoModel> = {};
+		const seen = new Set<string>();
+		for (const source of [first, second]) {
+			for (const [id, model] of Object.entries(source)) {
+				const key = id.toLowerCase();
+				if (seen.has(key)) continue;
+				seen.add(key);
+				merged[id] = model;
+			}
+		}
+		return merged;
+	};
+	return {
+		models: merge(primary.models, extra.models),
+		allModels: merge(primary.allModels, extra.allModels),
+		visionModel: primary.visionModel ?? extra.visionModel,
+	};
 }
 
 /** Catalog lookup with the built-in fallback models as a last resort. */

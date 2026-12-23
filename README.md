@@ -4,7 +4,7 @@
 
 - **三种登录方式**：华为账号浏览器 OAuth、粘贴 JWT / `JWT.json`、读取本机 DevEco Code / opencode-deveco 登录态。
 - **无感续期**：保存长期 JWT，30 分钟 `accessToken` 到期前自动续期；遇到 `401`（含 200 响应体里的 `errorCode 4016`）自动刷新并重试一次。
-- **动态模型**：启动时从 `/codeGenie/modelConfig` 拉取账号真实可用模型、上下文窗口、输出上限、推理档位与多模态能力。
+- **动态模型**：启动时从 `/codeGenie/modelConfig` 拉取账号真实可用模型、上下文窗口、输出上限、推理档位与多模态能力；同时合并 DevEco Code（CLI）与 DevEco Studio（IDE）两条产品线的目录，因此除了 DeepSeek Flash 还能看到 `glm-5.2`。
 - **协议兼容**：自动去掉 `store` / `prompt_cache_key` 等 OpenAI 专有字段，`max_completion_tokens → max_tokens` 并按模型钳制，`developer → system`，`tool_choice` 只走枚举，GLM 走 `chat_template_kwargs.enable_thinking` 让推理进入 `reasoning_content`。
 - **视觉路由**：纯文本模型遇到图片自动改投视觉模型；历史图片替换为 `[图片]` 占位。
 - **队列/限流**：识别 `WaitingInLine` / `UserRateLimit` / 服务繁忙，复用 `Chat-Id`/`Session-Id` 亲和，必要时 `exitSessionQueue` 释放服务端并发槽位并重试一次。
@@ -47,16 +47,17 @@ pi auth login deveco
 
 ```bash
 pi --provider deveco --model DeepSeek-V4.1-Flash-1017
-pi --provider deveco --model GLM-5.3 --thinking high -p "解释一下事件循环"
+pi --provider deveco --model glm-5.2 --thinking high -p "解释一下事件循环"
 ```
 
-模型列表随账号动态刷新；`pi --list-models` 可查看当前可用模型。思考等级由 `--thinking`（`off`…`max`）控制，未支持的档位会就近映射到网关声明的 `reasoning_effort`。
+模型列表随账号动态刷新；`pi --list-models` 可查看当前可用模型（不同账号/套餐拿到的目录不同，例如 DevEco Code 只给 `DeepSeek-V4.1-Flash-1017`，合并 Studio 目录后还有 `glm-5.2`）。思考等级由 `--thinking`（`off`…`max`）控制，未支持的档位会就近映射到网关声明的 `reasoning_effort`。
 
 ### 环境变量
 
 | 变量 | 作用 |
 | --- | --- |
 | `PI_DEVECO_TOOL_IMPROVEMENT=1` | 发送 `X-DevEco-Improvement-Enabled: true`（默认 `false`） |
+| `PI_DEVECO_CATALOG=cli\|ide\|both` | 选择模型目录来源，默认 `both`（CLI 元数据优先，补上 IDE 独有的 `glm-5.2`） |
 
 ## 实现概览
 
@@ -85,6 +86,7 @@ pnpm test          # node --test（Node ≥ 22，直接运行 TS）
 
 - 仅面向中国大陆账号与网络；欧洲时区直接 `451`。
 - 推理模型默认开启思考（与官方客户端一致），`off` 档对声明了档位的模型可能被就近映射。
+- DevEco Studio 目录里的第三方 `outer_models`（Claude / GPT / Gemini / 阿里云 / 智谱等）在本网关的 maas 通道上不可用：请求它们会被静默路由到 DeepSeek Flash，所以扩展只暴露 `inner_models`。
 - pi 目前没有供应商额度面板，本扩展不显示积分/额度。
 - 浏览器登录与 DevEco Code CLI 同时登录会争抢回调端口。
 

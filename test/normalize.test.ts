@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildModel, parseModelConfig, parseReasoningEfforts, snapEffort } from "../src/models.ts";
+import { buildModel, mergeCatalogs, parseModelConfig, parseReasoningEfforts, snapEffort } from "../src/models.ts";
 import { normalizeChatRequest, rewriteContextOverflowBody, resolveRefusalStatus, rewriteContextOverflowSseLine } from "../src/normalize.ts";
 
 const glm = buildModel({
@@ -140,4 +140,77 @@ test("refusal status mapping separates queueing from failures", () => {
 	});
 	assert.equal(resolveRefusalStatus({ error: { type: "ModelServiceError" } }, 403).status, 503);
 	assert.equal(resolveRefusalStatus({ error: { message: "UserRateLimit reached" } }, 403).status, 429);
+});
+
+test("IDE catalog units, configurable thinking, and ignored outer models", () => {
+	const payload = {
+		code: 200,
+		body: {
+			version: 20,
+			inner_models: [
+				{
+					group_name_cn: "mass",
+					protocol: "inner",
+					model_configs: [
+						{ model_id: "glm-5.2", thinking_mode: "configurable", input_modalities: ["text"], context_window: 198, tool_call_mode: "tool_calls" },
+					],
+				},
+			],
+			outer_models: [
+				{
+					group_name_cn: "Anthropic",
+					model_configs: [{ model_id: "claude-sonnet-4-5-20250929", thinking_mode: "off", context_window: 200 }],
+				},
+			],
+		},
+	};
+	const parsed = parseModelConfig(payload, { contextUnit: "k", defaultOutput: 32_768 });
+	const model = parsed.models["glm-5.2"];
+	assert.equal(model?.reasoning, true);
+	assert.equal(model?.levels.length, 0);
+	assert.equal(model?.contextWindow, 198 * 1024);
+	assert.equal(model?.maxTokens, 32_768);
+	assert.equal(parsed.models["claude-sonnet-4-5-20250929"], undefined);
+});
+
+test("mergeCatalogs unions ids case-insensitively and keeps the first entry", () => {
+	const cli = parseModelConfig({
+		code: 200,
+		body: {
+			inner_models: [
+				{
+					group_name_cn: "mep",
+					model_configs: [
+						{ model_id: "DeepSeek-V4.1-Flash-1017", thinking_mode: "on", input_modalities: ["text", "image"], context_window: 1048576, output: 131072, reasoning_effort: '["low","high","max"]' },
+						{ model_id: "Qwen3_5_397B_A17B_w8a8_single", thinking_mode: "off", input_modalities: ["text", "image"], context_window: 32768 },
+					],
+					task_default_model_map: { blacklist: "Qwen3_5_397B_A17B_w8a8_single" },
+				},
+			],
+		},
+	});
+	const ide = parseModelConfig(
+		{
+			code: 200,
+			body: {
+				inner_models: [
+					{
+						group_name_cn: "mass",
+						model_configs: [
+							{ model_id: "deepseek-v4.1-flash-1017", thinking_mode: "configurable", input_modalities: ["text"], context_window: 1024 },
+							{ model_id: "glm-5.2", thinking_mode: "configurable", input_modalities: ["text"], context_window: 198 },
+						],
+					},
+				],
+			},
+		},
+		{ contextUnit: "k" },
+	);
+
+	const merged = mergeCatalogs(cli, ide);
+	assert.deepEqual(Object.keys(merged.models).sort(), ["DeepSeek-V4.1-Flash-1017", "glm-5.2"]);
+	// CLI entry wins for the duplicate id (case-insensitive).
+	assert.equal(merged.models["DeepSeek-V4.1-Flash-1017"]?.contextWindow, 1_048_576);
+	assert.equal(merged.visionModel, "Qwen3_5_397B_A17B_w8a8_single");
+	assert.deepEqual(mergeCatalogs(cli, undefined), cli);
 });
