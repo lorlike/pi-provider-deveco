@@ -11,10 +11,28 @@ jobs:
   debug:
     runs-on: ubuntu-latest
     steps:
-      - name: Env names
-        run: env | grep -iE '^(NODE_AUTH_TOKEN|NPM_|GH_|GITHUB_)' | sed -E 's/=.*/=<set>/' | sort
+      - name: Env names (before setup-node)
+        run: env | grep -iE '^(NODE_AUTH_TOKEN|NPM_)' | sed -E 's/=.*/=<set>/' | sort || true
 
-      - name: OIDC claims
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Env names (after pnpm setup)
+        run: env | grep -iE '^(NODE_AUTH_TOKEN|NPM_)' | sed -E 's/=.*/=<set>/' | sort || true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: Env names (after setup-node)
+        run: env | grep -iE '^(NODE_AUTH_TOKEN|NPM_)' | sed -E 's/=.*/=<set>/' | sort || true
+
+      - name: npm token length
         run: |
-          TOKEN=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | jq -r .value)
-          echo "${TOKEN}" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{repository, repository_owner, workflow_ref, job_workflow_ref, environment, ref, event_name}'
+          TOKEN=$(npm config get //registry.npmjs.org/:_authToken || true)
+          echo "authToken chars: ${#TOKEN}"
+          echo "userconfig: $NPM_CONFIG_USERCONFIG"
+          sed -E 's/(_authToken=).*/\1<redacted>/' "$NPM_CONFIG_USERCONFIG" || true
