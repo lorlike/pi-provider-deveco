@@ -71,6 +71,26 @@ src/session.ts         # Chat-Id / Session-Id / task / project 等亲和标识
 
 流式转换与消息/工具处理复用 pi-ai 内置的 `openai-completions` 实现，扩展只负责 pi 无法表达的部分（身份头、网关兼容、队列管理与令牌续期），因此保留 pi 的 usage 统计、取消、重试与工具语义。
 
+## 发布（维护者）
+
+推 `v*` tag 会触发 `.github/workflows/publish.yml`，通过 **npm Trusted Publishing (OIDC)** 发布，不需要长期 npm token：
+
+- GitHub Actions 用 `id-token: write` 换取短期凭据，`npm publish --provenance` 附带 provenance
+- npm 包需要先配置 Trusted Publisher（npmjs.com → 该包 Settings → Trusted publishing）：
+  - Provider：`GitHub Actions`
+  - Organization/user：`lorlike`
+  - Repository：`pi-provider-deveco`
+  - Workflow filename：`publish.yml`
+  - Environment：留空
+- 等价的命令行方式（本机 `npm login` 后）：
+
+  ```bash
+  npm trust github pi-provider-deveco --repo lorlike/pi-provider-deveco --file publish.yml --allow-publish -y
+  npm trust list pi-provider-deveco
+  ```
+
+tag 的版本必须与 `package.json` 的 `version` 一致，否则 workflow 会在发布前失败。
+
 ## 开发与测试
 
 ```bash

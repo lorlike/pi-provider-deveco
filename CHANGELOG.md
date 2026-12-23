@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1]
+
+- 发布流程改用 npm Trusted Publishing (OIDC)，CI 不再需要长期 `NPM_TOKEN`
+- 发布时附带 provenance 证明
+
 ## [0.1.0]
 
 - 初始版本：`deveco` 供应商（华为 DevEco Code / CodeGenie）
