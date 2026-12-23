@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.2]
+
+- 修复 OIDC 发布：`setup-node` 的 `registry-url` 会写入占位 `_authToken`，导致 npm 发送无效 token 并得到 404；改为不写 `.npmrc`，让 npm 只走 Trusted Publishing
+
 ## [0.1.1]
 
 - 发布流程改用 npm Trusted Publishing (OIDC)，CI 不再需要长期 `NPM_TOKEN`

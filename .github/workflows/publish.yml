@@ -20,7 +20,9 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
+          # No registry-url: it makes setup-node write an .npmrc whose
+          # _authToken placeholder shadows trusted publishing (npm then sends
+          # a bogus bearer token and the registry answers 404).
 
       - name: Show tool versions
         run: |
@@ -36,6 +38,11 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Clear token auth so npm uses OIDC only
+        run: |
+          echo "NODE_AUTH_TOKEN=" >> "$GITHUB_ENV"
+          rm -f "$HOME/.npmrc" "${NPM_CONFIG_USERCONFIG:-/nonexistent}"
 
       - name: Verify package version matches tag
         run: |
