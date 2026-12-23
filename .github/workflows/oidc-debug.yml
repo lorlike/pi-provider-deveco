@@ -30,6 +30,12 @@ jobs:
       - name: Env names (after setup-node)
         run: env | grep -iE '^(NODE_AUTH_TOKEN|NPM_)' | sed -E 's/=.*/=<set>/' | sort || true
 
+      - name: literal placeholder check
+        run: |
+          echo "len=${#NODE_AUTH_TOKEN}"
+          echo "prefix=${NODE_AUTH_TOKEN:0:4}"
+          if [ "$NODE_AUTH_TOKEN" = "XXXXX-XXXXX-XXXXX-XXXXX" ]; then echo "literal-placeholder"; else echo "different-value"; fi
+
       - name: npm token length
         run: |
           TOKEN=$(npm config get //registry.npmjs.org/:_authToken || true)
